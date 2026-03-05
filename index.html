@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Klub Książki Dziewczyn 💖</title>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600&family=Poppins:wght@300;400;600&display=swap" rel="stylesheet">
+<style>
+body{
+    margin:0;
+    font-family:'Poppins',sans-serif;
+    background:linear-gradient(135deg,#ffe0f0,#f3e5ff);
+    text-align:center;
+    color:#5e548e;
+}
+h1{
+    font-family:'Playfair Display',serif;
+    color:#9d4edd;
+}
+.card{
+    background:white;
+    border-radius:20px;
+    padding:25px;
+    margin:20px auto;
+    max-width:900px;
+    box-shadow:0 10px 25px rgba(0,0,0,0.1);
+}
+input, select{
+    padding:10px;
+    border-radius:10px;
+    border:1px solid #e0aaff;
+    margin:5px;
+}
+button{
+    background:linear-gradient(45deg,#ff85a2,#c77dff);
+    border:none;
+    padding:12px 25px;
+    border-radius:30px;
+    color:white;
+    font-weight:bold;
+    cursor:pointer;
+}
+.wheel-wrapper{
+    position:relative;
+    width:300px;
+    margin:20px auto;
+}
+.pointer{
+    width:0;
+    height:0;
+    border-left:18px solid transparent;
+    border-right:18px solid transparent;
+    border-top:28px solid #ff4d6d;
+    margin:auto;
+    position:absolute;
+    top:-28px;
+    left:50%;
+    transform:translateX(-50%);
+}
+#wheel{
+    border-radius:50%;
+    border:8px solid #c77dff;
+    transition:transform 4s cubic-bezier(0.2,0.8,0.2,1);
+}
+#wheel-center-text{
+    position:absolute;
+    width:300px;
+    height:300px;
+    top:0;
+    left:0;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    text-align:center;
+    font-weight:bold;
+    font-size:20px;
+    color:#9d4edd;
+    pointer-events:none;
+    opacity:0;
+    transition:0.5s;
+}
+.star{
+    font-size:24px;
+    cursor:pointer;
+    color:#ddd;
+}
+.proposal-item button{
+    margin-left:5px;
+    background:#ff85a2;
+    font-size:12px;
+    padding:2px 6px;
+}
+</style>
+</head>
+<body>
+
+<h1>📚 Klub Książki Dziewczyn 💖</h1>
+
+<div class="card">
+<h2>Dodaj swoją propozycję ✨</h2>
+<select id="month">
+<option>Styczeń</option><option>Luty</option><option>Marzec</option>
+<option>Kwiecień</option><option>Maj</option><option>Czerwiec</option>
+<option>Lipiec</option><option>Sierpień</option><option>Wrzesień</option>
+<option>Październik</option><option>Listopad</option><option>Grudzień</option>
+</select>
+<br>
+<input type="text" id="user" placeholder="Twoje imię 💕">
+<input type="text" id="title" placeholder="Tytuł książki 📖">
+<br>
+<button onclick="addProposal()">Dodaj propozycję</button>
+<div id="proposal-list"></div>
+</div>
+
+<div class="card">
+<h2>🎡 Losowanie książki miesiąca</h2>
+<div class="wheel-wrapper">
+    <div class="pointer"></div>
+    <canvas id="wheel" width="300" height="300"></canvas>
+    <div id="wheel-center-text"></div>
+</div>
+<button onclick="spinWheel()">LOSOWANIE ✨</button>
+</div>
+
+<div class="card">
+<h2>🏆 Książki miesiąca</h2>
+<div id="winner"></div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-firestore-compat.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+
+<script>
+// 🔥 KONFIGURACJA FIREBASE
+const firebaseConfig = {
+  apiKey: "AIzaSyCM9lyvbpORX2rcv0MonopdpPSNw7eo-qM",
+  authDomain: "klub-ksiazki-3196a.firebaseapp.com",
+  projectId: "klub-ksiazki-3196a",
+  storageBucket: "klub-ksiazki-3196a.firebasestorage.app",
+  messagingSenderId: "212256993774",
+  appId: "1:212256993774:web:ca3cbdb7198f0dfc505eff",
+  measurementId: "G-Y9MV00XV9Q"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
+
+const canvas = document.getElementById("wheel");
+const ctx = canvas.getContext("2d");
+const centerText = document.getElementById("wheel-center-text");
+
+let proposals = [];
+let currentRotation = 0;
+
+// 💖 EMOJI OCEN
+function getEmoji(score){
+    const map = {1:"😭",2:"😕",3:"😐",4:"😊",5:"🤩"};
+    return map[score] || "";
+}
+
+// ✨ DODAWANIE PROPOZYCJI
+async function addProposal(){
+    const user = document.getElementById("user").value.trim();
+    const title = document.getElementById("title").value.trim();
+    const month = document.getElementById("month").value;
+    if(!user || !title){ alert("Wpisz imię i tytuł 💕"); return; }
+
+    // sprawdzenie czy już dodała propozycję
+    const existing = await db.collection("proposals")
+        .where("month","==",month)
+        .where("user","==",user)
+        .get();
+    if(!existing.empty){ alert("Możesz dodać tylko jedną książkę w miesiącu 💕"); return; }
+
+    await db.collection("proposals").add({
+        user,
+        title,
+        month,
+        createdAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+
+    document.getElementById("title").value = "";
+    alert("Propozycja zapisana! 💖");
+}
+
+// 🔄 ODCZYT PROPOZYCJI
+db.collection("proposals").onSnapshot(snapshot=>{
+    proposals=[];
+    const month = document.getElementById("month").value;
+    document.getElementById("proposal-list").innerHTML="";
+    snapshot.forEach(doc=>{
+        const data = doc.data();
+        if(data.month === month) {
+            proposals.push({...data, id:doc.id});
+            // lista do edycji
+            const div = document.createElement("div");
+            div.className="proposal-item";
+            div.innerHTML = `${data.user}: ${data.title} <button onclick="editProposal('${doc.id}','${data.title}')">Edytuj</button>`;
+            document.getElementById("proposal-list").appendChild(div);
+        }
+    });
+    drawWheel();
+});
+
+// 🎨 KOŁO
+function drawWheel(){
+    ctx.clearRect(0,0,300,300);
+    if(proposals.length === 0) return;
+    const arc = 2*Math.PI / proposals.length;
+    proposals.forEach((p,i)=>{
+        ctx.fillStyle = `hsl(${i*60},80%,80%)`;
+        ctx.beginPath();
+        ctx.moveTo(150,150);
+        ctx.arc(150,150,150,i*arc,(i+1)*arc);
+        ctx.fill();
+        ctx.save();
+        ctx.translate(150,150);
+        ctx.rotate(i*arc + arc/2);
+        ctx.fillStyle="#333";
+        ctx.textAlign="right";
+        ctx.font="bold 12px Poppins";
+        ctx.fillText(p.title.substring(0,18),140,5);
+        ctx.restore();
+    });
+}
+
+// ✏️ EDYCJA PROPOZYCJI
+function editProposal(docId, oldTitle){
+    const newTitle = prompt("Popraw tytuł książki 💖", oldTitle);
+    if(!newTitle) return;
+    db.collection("proposals").doc(docId).update({title:newTitle});
+}
+
+// 🎉 LOSOWANIE
+function spinWheel(){
+    if(proposals.length===0){alert("Brak propozycji 😢"); return;}
+    const extra = Math.floor(Math.random()*360)+2000;
+    currentRotation += extra;
+    canvas.style.transform=`rotate(${currentRotation}deg)`;
+    setTimeout(async ()=>{
+        const index = Math.floor(Math.random()*proposals.length);
+        const winner = proposals[index];
+        const month = document.getElementById("month").value;
+        await db.collection("months").doc(month).set({
+            month,
+            title:winner.title,
+            user:winner.user,
+            ratings:{},
+            createdAt:new Date()
+        });
+
+        confetti({particleCount:250,spread:140,origin:{y:0.6}});
+        centerText.innerHTML=`📖 ${winner.title}<br>🗓 ${month}`;
+        centerText.style.opacity=1;
+
+        // usuń propozycje po losowaniu
+        proposals.forEach(p=>{
+            if(p.id) db.collection("proposals").doc(p.id).delete();
+        });
+        proposals = [];
+        drawWheel(); currentRotation=0; canvas.style.transform="rotate(0deg)";
+        setTimeout(()=>{centerText.style.opacity=0; centerText.innerHTML="";},4000);
+    },4000);
+}
+
+// 📖 WYŚWIETLANIE KSIĄŻEK MIESIĄCA
+db.collection("months").orderBy("createdAt","desc").onSnapshot(snapshot=>{
+    const container=document.getElementById("winner");
+    container.innerHTML="";
+    snapshot.forEach(doc=>{
+        const data=doc.data();
+        const ratings = data.ratings || {};
+        const values = Object.values(ratings);
+        const avg = values.length ? (values.reduce((a,b)=>a+b,0)/values.length).toFixed(1) : null;
+
+        const div = document.createElement("div");
+        div.style.marginBottom="35px";
+        div.style.padding="15px";
+        div.style.borderRadius="15px";
+        div.style.background="#fff0f6";
+        div.innerHTML=`
+        <h3>📖 ${data.month}</h3>
+        <strong>${data.title}</strong>
+        <p>Propozycja: ${data.user}</p>
+        <p>⭐ Średnia: ${avg ? avg + " " + getEmoji(Math.round(avg)) : "Brak ocen"}</p>
+        `;
+        const ratingList=document.createElement("div");
+        for(const [name,score] of Object.entries(ratings)){
+            const p = document.createElement("p");
+            p.innerHTML = `💗 ${name}: ${"★".repeat(score)} ${getEmoji(score)}`;
+            ratingList.appendChild(p);
+        }
+        div.appendChild(ratingList);
+
+        const stars=document.createElement("div");
+        for(let i=1;i<=5;i++){
+            const span=document.createElement("span");
+            span.innerHTML="★"; span.className="star";
+            span.onclick=async ()=>{
+                const name=prompt("Podaj imię do oceny 💕"); 
+                if(!name) return;
+                if(ratings[name]){alert("Już oceniłaś tę książkę 💕"); return;}
+                ratings[name]=i;
+                await db.collection("months").doc(doc.id).update({ratings});
+            };
+            stars.appendChild(span);
+        }
+        div.appendChild(stars);
+
+        // 🔹 PRZYCISK USUWANIA KSIĄŻKI MIESIĄCA
+        const removeBtn = document.createElement("button");
+        removeBtn.innerText = "Usuń książkę ❌";
+        removeBtn.onclick = async ()=>{
+            if(confirm("Na pewno chcesz usunąć tę książkę miesiąca?")){
+                await db.collection("months").doc(doc.id).delete();
+            }
+        };
+        div.appendChild(removeBtn);
+
+        container.appendChild(div);
+    });
+});
+</script>
+
+</body>
+</html>
